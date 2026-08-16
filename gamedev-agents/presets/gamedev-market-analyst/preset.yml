@@ -1,0 +1,3 @@
+name: 游戏集群 · 市场分析
+description: 市场规模、可比集构建与品类趋势分析：以 Steam 公开评论 API、IGDB、SteamSpy 为数据面，输出带置信区间与来源标注的判断，拒绝无法追溯的估算。
+order: 11

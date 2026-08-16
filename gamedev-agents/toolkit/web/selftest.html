@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>gdx console — browser fixtures</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<!--
+  Browser fixtures for the rendering layer.
+
+  check-server.py proves the API serves the right JSON. It cannot prove the
+  page renders that JSON honestly, and the rendering rules are where the
+  interesting failures live: a value drawn without its limits, or percentiles
+  drawn as if they were comparable shares.
+
+  Open /selftest.html and read the console. Two of the six assertions are
+  regression guards written against mistakes this file already caught once.
+-->
+<body>
+<div class="wrap">
+  <header>
+    <h1>gdx console — browser fixtures</h1>
+    <p>结果见浏览器控制台。下方为各夹具的实际渲染，可肉眼复核。</p>
+  </header>
+
+  <!-- app.js expects these to exist; the fixtures do not use them. -->
+  <div style="display:none">
+    <div id="health"></div><input id="q"><button id="go"></button>
+    <div id="examples"></div><span id="route-note"></span><span id="roster-note"></span>
+    <div id="cands"></div><div id="roster"></div>
+  </div>
+
+  <h2 class="sec">FIXTURES</h2>
+  <div id="mount"></div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+(function () {
+  const m = document.getElementById('mount');
+  const fail = [];
+  const ok = (c, msg) => { if (!c) fail.push(msg); };
+  const head = (t) => { const h = document.createElement('h2'); h.className = 'sec'; h.textContent = t; m.appendChild(h); };
+
+  // 1 — a real `summary` envelope, exactly as the API returns it
+  head('1. summary envelope');
+  const a = renderEvidence({
+    value: { appid: 620, total_reviews: 465379, total_positive: 459343, positive_share: 0.98703 },
+    tier: 'A', source: 'Steam Store review API, appid 620',
+    method: 'GET /appreviews/620 with purchase_type=all',
+    limits: ['purchase_type=all',
+             "off-topic review activity EXCLUDED by Valve's own classifier — suitable for sentiment",
+             'review counts are not sales'],
+    retrieved_at: '2026-08-16T13:36:48+00:00', n: 465379,
+  }, null);
+  m.appendChild(a);
+  ok(a.querySelector('.tier.A'), 'tier badge missing');
+  ok(a.querySelectorAll('.limits li').length === 3, 'limits count wrong');
+  ok(a.querySelector('.method').textContent.includes('purchase_type=all'), 'method missing');
+  ok(a.textContent.includes('465,379'), 'value not formatted');
+
+  // 2 — row list with a `share` column: bars are allowed here
+  head('2. languages (row list, share bars)');
+  const b = renderEvidence({
+    value: [
+      { language: 'english', count: 43, share: 0.43, share_95ci: '0.3373–0.5278' },
+      { language: 'russian', count: 28, share: 0.28, share_95ci: '0.2014–0.3749' },
+    ],
+    tier: 'A', source: 'Steam Store review API', method: 'language tally',
+    limits: ['CIRCULARITY: supported languages attract reviewers in those languages'],
+    retrieved_at: '2026-08-16T13:40:00+00:00', n: 100,
+  }, '语种');
+  m.appendChild(b);
+  ok(b.querySelectorAll('table.grid tr').length === 3, 'lang table rows wrong');
+  ok(b.querySelectorAll('.bar').length === 2, 'share bars missing');
+  ok(b.querySelector('strong'), 'uppercase emphasis not applied to CIRCULARITY');
+
+  // 3 — scalars and nested rows in one value
+  head('3. themes (scalars + nested rows)');
+  const c = renderEvidence({
+    value: { pool_size: 100, filters: [],
+             themes: [{ theme: '难度', distinct_authors: 3, share: 0.03, share_95ci: '0.01–0.08' }] },
+    tier: 'A', source: 'Steam Store review API', method: 'keyword tally',
+    limits: ['KEYWORD MATCHING, NOT SEMANTIC CLUSTERING'],
+    retrieved_at: '2026-08-16T13:40:00+00:00', n: 100,
+  }, '主题');
+  m.appendChild(c);
+  ok(c.querySelector('dl.kv'), 'scalars not rendered');
+  ok(c.querySelector('table.grid'), 'nested rows not rendered');
+
+  // 4 — REGRESSION GUARD: percentiles are not comparable shares
+  head('4. playtime percentiles — must NOT be drawn as bars');
+  const d = renderEvidence({
+    value: { n: 100, p10_hours: 3.47, median_hours: 11.12, p90_hours: 39.7,
+             under_1h_share: 0.0, under_2h_share: 0.03 },
+    tier: 'A', source: 'Steam Store review API',
+    method: 'percentiles of playtime_at_review',
+    limits: ['playtime_at_review, not playtime_forever'],
+    retrieved_at: '2026-08-16T13:40:00+00:00', n: 100,
+  }, '时长');
+  m.appendChild(d);
+  ok(d.querySelectorAll('.bar').length === 0, 'PERCENTILES DRAWN AS BARS — regression');
+
+  // 5 — REGRESSION GUARD: no limits, no value
+  head('5. envelope with no limits — must refuse to render the value');
+  const e = renderEvidence({ value: { total: 999 }, tier: 'A', source: 'x', method: 'y', limits: [] }, null);
+  m.appendChild(e);
+  ok(e.className.includes('error'), 'no-limits result not marked error');
+  ok(!e.textContent.includes('999'), 'VALUE RENDERED WITHOUT LIMITS — regression');
+
+  // 6 — data is never markup
+  head('6. hostile data is escaped');
+  const f = renderEvidence({
+    value: { name: '<img src=x onerror="window.__pwned=1">' },
+    tier: 'A', source: '<b>s</b>', method: 'm', limits: ['<i>l</i>'],
+    retrieved_at: 't', n: 1,
+  }, null);
+  m.appendChild(f);
+  ok(!f.querySelector('img'), 'HTML INJECTED FROM DATA — regression');
+  ok(!window.__pwned, 'script executed from data');
+
+  console.log(fail.length
+    ? 'SELFTEST FAIL: ' + fail.join(' | ')
+    : 'SELFTEST PASS (6 fixtures)');
+})();
+</script>
+</body>
+</html>

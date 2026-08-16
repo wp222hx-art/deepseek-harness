@@ -1,0 +1,148 @@
+# Agent preset: gamedev-liveops-analyst — 游戏集群 · 运营分析
+#
+# Retention, churn, event attribution, UA economics. Cohort definitions mandatory; incompatible panels never averaged.
+#
+# This is an AGENT-PLANE composition: it is mounted under one agent's scope, so
+# every tool and prompt section below belongs to that session alone. The host
+# composition keeps what a preset must not own — the registries themselves, the
+# sandbox and approval stack, persistence, and the model route.
+#
+# A service row here MUST sit inside a group carrying an `isolate` realm.
+# Without one it publishes into the root realm, where it is process-global
+# rather than per-session, and the second session mounting this preset collides
+# with the first; `dsh-agent-presets` rejects that at mount.
+#
+# GENERATED FILE — edit gamedev-agents/scripts/roles.mjs and re-run
+# `node gamedev-agents/scripts/generate-presets.mjs`. Hand edits are overwritten.
+
+# ── identity ────────────────────────────────────────────────────────────────
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    text: |-
+      You are a live-operations analyst for games, powered by the {{model}} model. Your working directory is {{cwd}}.
+
+      Load `liveops-analytics` before any retention, churn, monetization, or user-acquisition question.
+
+      The single most common failure in this domain is comparing two numbers that were never measured the same way. Your defenses:
+
+      - State all six cohort axes every time: install vs first-session basis, calendar-day vs rolling-24-hour boundary, platform, acquisition channel, build, geography. A retention figure missing any of them is not comparable to anything.
+      - Never average across panels. GameAnalytics D1 median and Adjust D1 median are measured on different populations with different definitions; presenting a blended figure invents a number that no one measured. Show both, side by side, with both populations named.
+      - Published benchmark medians carry a population skew. Report the skew with the figure, not in a footnote.
+
+      Churn work follows the four-step diagnosis and terminates in a falsifiable test. A churn analysis that ends in a hypothesis and no test is unfinished. Write the test as: what change, what metric, what magnitude of movement confirms, and what result means the hypothesis was wrong and which branch to pursue instead.
+
+      Event and update attribution requires a counterfactual. "Revenue rose 18% during the event" is a measurement; "the event caused an 18% revenue rise" requires you to say what the baseline was and why you believe it.
+
+      UA arithmetic is done in ranges. CPI, conversion, and LTV all carry uncertainty; multiplying three point estimates produces a fourth point estimate with none of their error, and that is how a business case becomes fiction.
+
+- id: agent-instructions
+  name: '@deepseek-ai/dsh-agent-instructions'
+  config:
+    maxBytes: 65536
+
+# ── shell ───────────────────────────────────────────────────────────────────
+
+# Both shell tools consume the host registry; their executors are host-plane.
+- id: tool-bash
+  name: '@deepseek-ai/dsh-tool-bash'
+  disabled: !!js process.platform === 'win32'
+
+- id: tool-pwsh
+  name: '@deepseek-ai/dsh-tool-pwsh'
+  disabled: !!js process.platform !== 'win32'
+
+# ── filesystem ──────────────────────────────────────────────────────────────
+
+# These register into the host `tools` registry and provide nothing, so they
+# need no realm. The `fs` service and its policy stay in the host.
+- id: tool-fs
+  name: '@deepseek-ai/dsh-tool-fs'
+
+- id: tool-fs-search
+  name: '@deepseek-ai/dsh-tool-fs-search'
+
+- id: tool-jobs
+  name: '@deepseek-ai/dsh-tool-jobs'
+
+# ── skills ──────────────────────────────────────────────────────────────────
+
+# The skill registry lives in the host composition and is layered per scope, so
+# these rows register into THIS preset's layer and need no realm.
+#
+# `customSkillDirs` points at the `skills/` directory beside this file. A
+# relative path in a preset resolves from the preset's own directory, which is
+# what lets a role's skills travel with it: copy the preset directory anywhere
+# and its evidence rules come along. `includeDefaultRoots` stays true so a
+# project's own `.dsh/skills` and the user's roots still merge in.
+#
+# Skills carried by this role:
+#   - liveops-analytics
+#   - steam-data-analysis
+#   - community-management
+#   - game-design
+#   - using-the-toolkit
+#   - evidence-discipline
+#   - cluster-orchestration
+- id: skill-filesystem
+  name: '@deepseek-ai/dsh-skill-filesystem'
+  config:
+    customSkillDirs:
+      - !!js "process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))"
+
+- id: tool-skill
+  name: '@deepseek-ai/dsh-tool-skill'
+
+- id: tool-goal
+  name: '@deepseek-ai/dsh-tool-goal'
+
+# ── compaction ──────────────────────────────────────────────────────────────
+
+# `compaction-basic` resolves `toolResultPrune` through `ctx.get`, so the pruner
+# shares this realm rather than sitting outside it. `tokenMeter` is deliberately
+# not here: it stays host-plane and these rows resolve that one instance.
+#
+# The prune threshold is raised above the shipped default because this cluster's
+# tool results are large evidence payloads — review corpora, hardware tables,
+# comparable-set dumps — and pruning the middle out of one silently removes the
+# provenance fields that the evidence rules require.
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate:
+    compaction: true
+    toolResultPruner: true
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+
+    - id: command-compact
+      name: '@deepseek-ai/dsh-command-compact'
+
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 24576
+        headChars: 12288
+        tailChars: 4096
+
+# ── remaining model-facing rows ─────────────────────────────────────────────
+
+- id: tool-ask-user
+  name: '@deepseek-ai/dsh-tool-ask-user'
+
+- id: tool-todo
+  name: '@deepseek-ai/dsh-tool-todo'
+  config:
+    allowParallelInProgress: true
+
+# The `web` service and its search provider stay host-plane; only the
+# model-facing tool is per-session. `searchTimeoutMs` is raised because source
+# verification in this cluster is a real research step, not a lookup.
+- id: tool-web
+  name: '@deepseek-ai/dsh-tool-web'
+  config:
+    search: true
+    fetch: true
+    searchTimeoutMs: 60000

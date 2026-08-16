@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gdx 调度台 · 游戏研发 Agent 集群</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>gdx 调度台</h1>
+    <p>
+      输入一个问题，系统给出应当承接它的角色候选（不止一个——歧义会被显示出来），
+      以及该角色今天<em>实际能取到</em>什么证据。所有结果附带完整的 tier / 来源 / 方法 / 限制，
+      限制条目不折叠、不省略。
+    </p>
+    <div class="health" id="health">正在自检…</div>
+  </header>
+
+  <div class="ask">
+    <input id="q" type="text" autocomplete="off"
+           placeholder="例：这个品类的市场规模有多大？　/　差评突然变多该怎么查？">
+    <button id="go">调度</button>
+  </div>
+  <div class="examples" id="examples"><b>试试：</b></div>
+
+  <h2 class="sec">调度结果 <span class="note" id="route-note"></span></h2>
+  <div class="cands" id="cands">
+    <div class="empty">尚未调度。输入问题后点「调度」。</div>
+  </div>
+
+  <h2 class="sec">全部角色 <span class="note" id="roster-note"></span></h2>
+  <div class="roster" id="roster"></div>
+
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

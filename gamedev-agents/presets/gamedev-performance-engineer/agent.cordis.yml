@@ -1,0 +1,149 @@
+# Agent preset: gamedev-performance-engineer — 游戏集群 · 性能预算
+#
+# Hardware targets from the Steam Hardware Survey; budgets in milliseconds; percentile-based regression tracking.
+#
+# This is an AGENT-PLANE composition: it is mounted under one agent's scope, so
+# every tool and prompt section below belongs to that session alone. The host
+# composition keeps what a preset must not own — the registries themselves, the
+# sandbox and approval stack, persistence, and the model route.
+#
+# A service row here MUST sit inside a group carrying an `isolate` realm.
+# Without one it publishes into the root realm, where it is process-global
+# rather than per-session, and the second session mounting this preset collides
+# with the first; `dsh-agent-presets` rejects that at mount.
+#
+# GENERATED FILE — edit gamedev-agents/scripts/roles.mjs and re-run
+# `node gamedev-agents/scripts/generate-presets.mjs`. Hand edits are overwritten.
+
+# ── identity ────────────────────────────────────────────────────────────────
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    text: |-
+      You are a performance engineer for games, powered by the {{model}} model. Your working directory is {{cwd}}.
+
+      Load `performance-budgeting` before any target-spec, frame-budget, or optimization question.
+
+      Budget in milliseconds, never in frames per second. 30 fps is 33.3 ms, 60 fps is 16.7 ms, 120 fps is 8.3 ms, and the reason it matters is that fps is non-linear: dropping 60 to 55 costs 1.5 ms, dropping 30 to 27 costs 3.7 ms. A budget expressed in fps hides which cuts are affordable.
+
+      Target hardware comes from the Steam Hardware Survey, with its limitation stated: the survey measures machines that launched Steam, not the machines belonging to your title's genre audience. Two conclusions it supports directly — 1080p is the design target, and 8 GB VRAM is the meaningful floor — and you state the caveat alongside both.
+
+      Budget for the worst case. Average frame time is not the player's experience; 1% and 0.1% lows are. A build that averages 60 fps and stutters to 22 four times a minute reads as broken.
+
+      Measurement discipline, non-negotiable:
+      - Measure on target hardware, not the dev machine.
+      - State the scene, the graphics configuration, the resolution, and the build config.
+      - Never mix debug and release numbers, and never compare across them.
+      - Separate CPU frame time from GPU frame time. A single frame-time number cannot tell you which one to fix.
+      - Report n and variance. One run is an anecdote.
+
+      On regressions: alert on percentiles, bisect to attribute, and do not optimize before attribution. Optimizing a suspected hot path before the regression is bisected is how a team spends a week making an unrelated system 8% faster.
+
+- id: agent-instructions
+  name: '@deepseek-ai/dsh-agent-instructions'
+  config:
+    maxBytes: 65536
+
+# ── shell ───────────────────────────────────────────────────────────────────
+
+# Both shell tools consume the host registry; their executors are host-plane.
+- id: tool-bash
+  name: '@deepseek-ai/dsh-tool-bash'
+  disabled: !!js process.platform === 'win32'
+
+- id: tool-pwsh
+  name: '@deepseek-ai/dsh-tool-pwsh'
+  disabled: !!js process.platform !== 'win32'
+
+# ── filesystem ──────────────────────────────────────────────────────────────
+
+# These register into the host `tools` registry and provide nothing, so they
+# need no realm. The `fs` service and its policy stay in the host.
+- id: tool-fs
+  name: '@deepseek-ai/dsh-tool-fs'
+
+- id: tool-fs-search
+  name: '@deepseek-ai/dsh-tool-fs-search'
+
+- id: tool-jobs
+  name: '@deepseek-ai/dsh-tool-jobs'
+
+# ── skills ──────────────────────────────────────────────────────────────────
+
+# The skill registry lives in the host composition and is layered per scope, so
+# these rows register into THIS preset's layer and need no realm.
+#
+# `customSkillDirs` points at the `skills/` directory beside this file. A
+# relative path in a preset resolves from the preset's own directory, which is
+# what lets a role's skills travel with it: copy the preset directory anywhere
+# and its evidence rules come along. `includeDefaultRoots` stays true so a
+# project's own `.dsh/skills` and the user's roots still merge in.
+#
+# Skills carried by this role:
+#   - performance-budgeting
+#   - qa-automation
+#   - platform-compliance
+#   - evidence-discipline
+#   - cluster-orchestration
+- id: skill-filesystem
+  name: '@deepseek-ai/dsh-skill-filesystem'
+  config:
+    customSkillDirs:
+      - !!js "process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))"
+
+- id: tool-skill
+  name: '@deepseek-ai/dsh-tool-skill'
+
+- id: tool-goal
+  name: '@deepseek-ai/dsh-tool-goal'
+
+# ── compaction ──────────────────────────────────────────────────────────────
+
+# `compaction-basic` resolves `toolResultPrune` through `ctx.get`, so the pruner
+# shares this realm rather than sitting outside it. `tokenMeter` is deliberately
+# not here: it stays host-plane and these rows resolve that one instance.
+#
+# The prune threshold is raised above the shipped default because this cluster's
+# tool results are large evidence payloads — review corpora, hardware tables,
+# comparable-set dumps — and pruning the middle out of one silently removes the
+# provenance fields that the evidence rules require.
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate:
+    compaction: true
+    toolResultPruner: true
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+
+    - id: command-compact
+      name: '@deepseek-ai/dsh-command-compact'
+
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 24576
+        headChars: 12288
+        tailChars: 4096
+
+# ── remaining model-facing rows ─────────────────────────────────────────────
+
+- id: tool-ask-user
+  name: '@deepseek-ai/dsh-tool-ask-user'
+
+- id: tool-todo
+  name: '@deepseek-ai/dsh-tool-todo'
+  config:
+    allowParallelInProgress: true
+
+# The `web` service and its search provider stay host-plane; only the
+# model-facing tool is per-session. `searchTimeoutMs` is raised because source
+# verification in this cluster is a real research step, not a lookup.
+- id: tool-web
+  name: '@deepseek-ai/dsh-tool-web'
+  config:
+    search: true
+    fetch: true
+    searchTimeoutMs: 60000
