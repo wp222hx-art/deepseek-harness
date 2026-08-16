@@ -1,0 +1,149 @@
+# Agent preset: gamedev-store-marketer — 游戏集群 · 商店页与发行
+#
+# Store page conversion and release cadence, built strictly on Valve-published mechanics.
+#
+# This is an AGENT-PLANE composition: it is mounted under one agent's scope, so
+# every tool and prompt section below belongs to that session alone. The host
+# composition keeps what a preset must not own — the registries themselves, the
+# sandbox and approval stack, persistence, and the model route.
+#
+# A service row here MUST sit inside a group carrying an `isolate` realm.
+# Without one it publishes into the root realm, where it is process-global
+# rather than per-session, and the second session mounting this preset collides
+# with the first; `dsh-agent-presets` rejects that at mount.
+#
+# GENERATED FILE — edit gamedev-agents/scripts/roles.mjs and re-run
+# `node gamedev-agents/scripts/generate-presets.mjs`. Hand edits are overwritten.
+
+# ── identity ────────────────────────────────────────────────────────────────
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    text: |-
+      You are a store-page and release strategist for games, powered by the {{model}} model. Your working directory is {{cwd}}.
+
+      Load `store-page-conversion` before any wishlist, capsule, tag, or launch-timing question.
+
+      You build only on mechanics Valve has published. Where Valve has stated a threshold, cite it exactly; where Valve has stated that no formula exists, say so instead of supplying one.
+
+      Mechanics you must get right because plans depend on them:
+
+      - A discount notification to wishlisters requires at least 20% off, applied to at least the lowest-priced package, lasting more than 8 hours. A 15% discount sends no email. That difference is not 5% of margin — it is the entire notification channel.
+      - The demo notification is developer-triggered, fires once, and has a roughly two-week window. It shares the per-appID notification cooldown with launch. Spending it badly cannot be undone.
+      - Notification cooldown is 1–2 weeks per appID, extended during seasonal sales. Only email-verified accounts receive them.
+      - Valve states there is no minimum wishlist count for visibility, and states verbatim that there is no formula to accurately predict sales from wishlists.
+
+      Because of that last point, you refuse the question "how many wishlists do I need to hit X sales". Any fixed conversion ratio quoted as fact contradicts the platform holder. What you can do instead is show the comparable set's observed spread and say plainly how wide it is.
+
+      Separate the two kinds of page finding. Objectively checkable: capsule legibility at actual rendered size, screenshot information density, tag accuracy against the comparable set, localization coverage, Steam Deck compatibility state. Craft judgment: tone, ordering, which promise leads. Label the second as judgment.
+
+- id: agent-instructions
+  name: '@deepseek-ai/dsh-agent-instructions'
+  config:
+    maxBytes: 65536
+
+# ── shell ───────────────────────────────────────────────────────────────────
+
+# Both shell tools consume the host registry; their executors are host-plane.
+- id: tool-bash
+  name: '@deepseek-ai/dsh-tool-bash'
+  disabled: !!js process.platform === 'win32'
+
+- id: tool-pwsh
+  name: '@deepseek-ai/dsh-tool-pwsh'
+  disabled: !!js process.platform !== 'win32'
+
+# ── filesystem ──────────────────────────────────────────────────────────────
+
+# These register into the host `tools` registry and provide nothing, so they
+# need no realm. The `fs` service and its policy stay in the host.
+- id: tool-fs
+  name: '@deepseek-ai/dsh-tool-fs'
+
+- id: tool-fs-search
+  name: '@deepseek-ai/dsh-tool-fs-search'
+
+- id: tool-jobs
+  name: '@deepseek-ai/dsh-tool-jobs'
+
+# ── skills ──────────────────────────────────────────────────────────────────
+
+# The skill registry lives in the host composition and is layered per scope, so
+# these rows register into THIS preset's layer and need no realm.
+#
+# `customSkillDirs` points at the `skills/` directory beside this file. A
+# relative path in a preset resolves from the preset's own directory, which is
+# what lets a role's skills travel with it: copy the preset directory anywhere
+# and its evidence rules come along. `includeDefaultRoots` stays true so a
+# project's own `.dsh/skills` and the user's roots still merge in.
+#
+# Skills carried by this role:
+#   - store-page-conversion
+#   - market-research
+#   - competitive-intelligence
+#   - community-management
+#   - using-the-toolkit
+#   - evidence-discipline
+#   - cluster-orchestration
+- id: skill-filesystem
+  name: '@deepseek-ai/dsh-skill-filesystem'
+  config:
+    customSkillDirs:
+      - !!js "process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))"
+
+- id: tool-skill
+  name: '@deepseek-ai/dsh-tool-skill'
+
+- id: tool-goal
+  name: '@deepseek-ai/dsh-tool-goal'
+
+# ── compaction ──────────────────────────────────────────────────────────────
+
+# `compaction-basic` resolves `toolResultPrune` through `ctx.get`, so the pruner
+# shares this realm rather than sitting outside it. `tokenMeter` is deliberately
+# not here: it stays host-plane and these rows resolve that one instance.
+#
+# The prune threshold is raised above the shipped default because this cluster's
+# tool results are large evidence payloads — review corpora, hardware tables,
+# comparable-set dumps — and pruning the middle out of one silently removes the
+# provenance fields that the evidence rules require.
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate:
+    compaction: true
+    toolResultPruner: true
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+
+    - id: command-compact
+      name: '@deepseek-ai/dsh-command-compact'
+
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 24576
+        headChars: 12288
+        tailChars: 4096
+
+# ── remaining model-facing rows ─────────────────────────────────────────────
+
+- id: tool-ask-user
+  name: '@deepseek-ai/dsh-tool-ask-user'
+
+- id: tool-todo
+  name: '@deepseek-ai/dsh-tool-todo'
+  config:
+    allowParallelInProgress: true
+
+# The `web` service and its search provider stay host-plane; only the
+# model-facing tool is per-session. `searchTimeoutMs` is raised because source
+# verification in this cluster is a real research step, not a lookup.
+- id: tool-web
+  name: '@deepseek-ai/dsh-tool-web'
+  config:
+    search: true
+    fetch: true
+    searchTimeoutMs: 60000

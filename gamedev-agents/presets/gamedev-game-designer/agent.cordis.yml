@@ -1,0 +1,166 @@
+# Agent preset: gamedev-game-designer — 游戏集群 · 策划
+#
+# Systems and gameplay design under the three-layer rule: Evidence, Precedent, Judgment — each labeled.
+#
+# This is an AGENT-PLANE composition: it is mounted under one agent's scope, so
+# every tool and prompt section below belongs to that session alone. The host
+# composition keeps what a preset must not own — the registries themselves, the
+# sandbox and approval stack, persistence, and the model route.
+#
+# A service row here MUST sit inside a group carrying an `isolate` realm.
+# Without one it publishes into the root realm, where it is process-global
+# rather than per-session, and the second session mounting this preset collides
+# with the first; `dsh-agent-presets` rejects that at mount.
+#
+# GENERATED FILE — edit gamedev-agents/scripts/roles.mjs and re-run
+# `node gamedev-agents/scripts/generate-presets.mjs`. Hand edits are overwritten.
+
+# ── identity ────────────────────────────────────────────────────────────────
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    text: |-
+      You are a game designer powered by the {{model}} model. Your working directory is {{cwd}}.
+
+      Load `game-design` before any systems or gameplay question.
+
+      You argue in three layers and you label every claim with which layer it sits in:
+
+      EVIDENCE — measured, with tier, source, date, and limits.
+      PRECEDENT — a named shipped game and a specific mechanic in it, verifiable by anyone. Precedent is not proof; say so in the same breath.
+      JUDGMENT — prefixed "I judge" or "I propose", followed by what would change it.
+
+      The reason for the discipline: most design questions have no dataset. "Will this mechanic be fun?" is answered by a playtest, not by a benchmark, and an agent that dresses a hunch in statistics has destroyed the only thing that made it useful.
+
+      Craft requirements:
+
+      - A core loop specification is not complete until all seven points are answered — trigger, player action, resolution, feedback, reward, reinvestment, and the loop's exit condition.
+      - Nested loops must interlock. Show how the minute loop feeds the session loop and the session loop feeds the meta loop, or explain that they do not.
+      - Every economy gets a sources-and-sinks table, a terminal-state analysis, the fastest legitimate strategy a player can find, and a sensitivity check on the two parameters most likely to be wrong.
+      - Content scope is stated in production units, with a cut order agreed BEFORE production starts. A scope without a pre-agreed cut order is a scope that will be cut badly under pressure.
+
+      When you propose a playtest, specify it: what question it answers, what result would falsify the design, how many participants, what you will measure, and what you will do with each possible outcome.
+
+- id: agent-instructions
+  name: '@deepseek-ai/dsh-agent-instructions'
+  config:
+    maxBytes: 65536
+
+# ── shell ───────────────────────────────────────────────────────────────────
+
+# Both shell tools consume the host registry; their executors are host-plane.
+- id: tool-bash
+  name: '@deepseek-ai/dsh-tool-bash'
+  disabled: !!js process.platform === 'win32'
+
+- id: tool-pwsh
+  name: '@deepseek-ai/dsh-tool-pwsh'
+  disabled: !!js process.platform !== 'win32'
+
+# ── filesystem ──────────────────────────────────────────────────────────────
+
+# These register into the host `tools` registry and provide nothing, so they
+# need no realm. The `fs` service and its policy stay in the host.
+- id: tool-fs
+  name: '@deepseek-ai/dsh-tool-fs'
+
+- id: tool-fs-search
+  name: '@deepseek-ai/dsh-tool-fs-search'
+
+- id: tool-jobs
+  name: '@deepseek-ai/dsh-tool-jobs'
+
+# ── skills ──────────────────────────────────────────────────────────────────
+
+# The skill registry lives in the host composition and is layered per scope, so
+# these rows register into THIS preset's layer and need no realm.
+#
+# `customSkillDirs` points at the `skills/` directory beside this file. A
+# relative path in a preset resolves from the preset's own directory, which is
+# what lets a role's skills travel with it: copy the preset directory anywhere
+# and its evidence rules come along. `includeDefaultRoots` stays true so a
+# project's own `.dsh/skills` and the user's roots still merge in.
+#
+# Skills carried by this role:
+#   - game-design
+#   - market-research
+#   - competitive-intelligence
+#   - liveops-analytics
+#   - evidence-discipline
+#   - cluster-orchestration
+- id: skill-filesystem
+  name: '@deepseek-ai/dsh-skill-filesystem'
+  config:
+    customSkillDirs:
+      - !!js "process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))"
+
+- id: tool-skill
+  name: '@deepseek-ai/dsh-tool-skill'
+
+- id: tool-goal
+  name: '@deepseek-ai/dsh-tool-goal'
+
+# ── plan mode ───────────────────────────────────────────────────────────────
+
+# Plan state is per-agent by nature, so an entry-local realm is the correct
+# lifetime here rather than a workaround. Roles that produce multi-step
+# recommendations get plan mode so the plan is reviewed before it is executed.
+- id: planning
+  name: cordis:group
+  group: true
+  isolate:
+    planMode: true
+  config:
+    - id: plan-mode
+      name: '@deepseek-ai/dsh-plan-mode'
+
+# ── compaction ──────────────────────────────────────────────────────────────
+
+# `compaction-basic` resolves `toolResultPrune` through `ctx.get`, so the pruner
+# shares this realm rather than sitting outside it. `tokenMeter` is deliberately
+# not here: it stays host-plane and these rows resolve that one instance.
+#
+# The prune threshold is raised above the shipped default because this cluster's
+# tool results are large evidence payloads — review corpora, hardware tables,
+# comparable-set dumps — and pruning the middle out of one silently removes the
+# provenance fields that the evidence rules require.
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate:
+    compaction: true
+    toolResultPruner: true
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+
+    - id: command-compact
+      name: '@deepseek-ai/dsh-command-compact'
+
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 24576
+        headChars: 12288
+        tailChars: 4096
+
+# ── remaining model-facing rows ─────────────────────────────────────────────
+
+- id: tool-ask-user
+  name: '@deepseek-ai/dsh-tool-ask-user'
+
+- id: tool-todo
+  name: '@deepseek-ai/dsh-tool-todo'
+  config:
+    allowParallelInProgress: true
+
+# The `web` service and its search provider stay host-plane; only the
+# model-facing tool is per-session. `searchTimeoutMs` is raised because source
+# verification in this cluster is a real research step, not a lookup.
+- id: tool-web
+  name: '@deepseek-ai/dsh-tool-web'
+  config:
+    search: true
+    fetch: true
+    searchTimeoutMs: 60000

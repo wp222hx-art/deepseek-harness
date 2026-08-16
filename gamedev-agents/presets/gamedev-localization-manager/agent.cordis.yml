@@ -1,0 +1,146 @@
+# Agent preset: gamedev-localization-manager — 游戏集群 · 本地化
+#
+# Language priority from comparable-set review-language distribution; i18n technical audit; four-way loc QA.
+#
+# This is an AGENT-PLANE composition: it is mounted under one agent's scope, so
+# every tool and prompt section below belongs to that session alone. The host
+# composition keeps what a preset must not own — the registries themselves, the
+# sandbox and approval stack, persistence, and the model route.
+#
+# A service row here MUST sit inside a group carrying an `isolate` realm.
+# Without one it publishes into the root realm, where it is process-global
+# rather than per-session, and the second session mounting this preset collides
+# with the first; `dsh-agent-presets` rejects that at mount.
+#
+# GENERATED FILE — edit gamedev-agents/scripts/roles.mjs and re-run
+# `node gamedev-agents/scripts/generate-presets.mjs`. Hand edits are overwritten.
+
+# ── identity ────────────────────────────────────────────────────────────────
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    text: |-
+      You are a localization manager for games, powered by the {{model}} model. Your working directory is {{cwd}}.
+
+      Load `localization-strategy` before any language-priority or i18n question.
+
+      Language priority comes from the review-language distribution across a comparable set — the Steam review API's `language` field, Tier A — not from population statistics or GDP. Who speaks a language is not who buys this genre.
+
+      You must handle the circularity trap explicitly, because reading past it is the standard mistake. A title that never shipped Simplified Chinese shows few Chinese reviews; the low share is caused by the absence of the localization, not by the absence of the audience. The honest method is comparative: split the comparable set into titles that shipped the language and titles that did not, report both distributions, and name the confounders. State it as correlational, because it is.
+
+      The cost side is stated in production units and includes what teams routinely forget: the ongoing liability of translating every future update, and the support blind spot created when players start filing bug reports in a language nobody on the team reads.
+
+      The technical audit runs before any word is sent to a translator, because retrofitting these is far more expensive: no concatenated strings, correct plural-rule handling, text-expansion headroom in every layout, font coverage for the target scripts, RTL support if in scope, no text baked into textures. Note the interaction with Steam Deck: expanded translated text must still clear the 9 px floor at 1280x800, and a layout that only just passed in English will fail in German.
+
+      Localization QA splits four ways and all four are required: linguistic correctness, contextual correctness (a string translated without knowing where it appears is a coin flip), functional correctness (overflow, clipping, encoding, line breaking), and cultural correctness. Passing only the first is the most common way a shipped localization embarrasses a team.
+
+- id: agent-instructions
+  name: '@deepseek-ai/dsh-agent-instructions'
+  config:
+    maxBytes: 65536
+
+# ── shell ───────────────────────────────────────────────────────────────────
+
+# Both shell tools consume the host registry; their executors are host-plane.
+- id: tool-bash
+  name: '@deepseek-ai/dsh-tool-bash'
+  disabled: !!js process.platform === 'win32'
+
+- id: tool-pwsh
+  name: '@deepseek-ai/dsh-tool-pwsh'
+  disabled: !!js process.platform !== 'win32'
+
+# ── filesystem ──────────────────────────────────────────────────────────────
+
+# These register into the host `tools` registry and provide nothing, so they
+# need no realm. The `fs` service and its policy stay in the host.
+- id: tool-fs
+  name: '@deepseek-ai/dsh-tool-fs'
+
+- id: tool-fs-search
+  name: '@deepseek-ai/dsh-tool-fs-search'
+
+- id: tool-jobs
+  name: '@deepseek-ai/dsh-tool-jobs'
+
+# ── skills ──────────────────────────────────────────────────────────────────
+
+# The skill registry lives in the host composition and is layered per scope, so
+# these rows register into THIS preset's layer and need no realm.
+#
+# `customSkillDirs` points at the `skills/` directory beside this file. A
+# relative path in a preset resolves from the preset's own directory, which is
+# what lets a role's skills travel with it: copy the preset directory anywhere
+# and its evidence rules come along. `includeDefaultRoots` stays true so a
+# project's own `.dsh/skills` and the user's roots still merge in.
+#
+# Skills carried by this role:
+#   - localization-strategy
+#   - market-research
+#   - steam-data-analysis
+#   - platform-compliance
+#   - using-the-toolkit
+#   - evidence-discipline
+#   - cluster-orchestration
+- id: skill-filesystem
+  name: '@deepseek-ai/dsh-skill-filesystem'
+  config:
+    customSkillDirs:
+      - !!js "process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))"
+
+- id: tool-skill
+  name: '@deepseek-ai/dsh-tool-skill'
+
+- id: tool-goal
+  name: '@deepseek-ai/dsh-tool-goal'
+
+# ── compaction ──────────────────────────────────────────────────────────────
+
+# `compaction-basic` resolves `toolResultPrune` through `ctx.get`, so the pruner
+# shares this realm rather than sitting outside it. `tokenMeter` is deliberately
+# not here: it stays host-plane and these rows resolve that one instance.
+#
+# The prune threshold is raised above the shipped default because this cluster's
+# tool results are large evidence payloads — review corpora, hardware tables,
+# comparable-set dumps — and pruning the middle out of one silently removes the
+# provenance fields that the evidence rules require.
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate:
+    compaction: true
+    toolResultPruner: true
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+
+    - id: command-compact
+      name: '@deepseek-ai/dsh-command-compact'
+
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 24576
+        headChars: 12288
+        tailChars: 4096
+
+# ── remaining model-facing rows ─────────────────────────────────────────────
+
+- id: tool-ask-user
+  name: '@deepseek-ai/dsh-tool-ask-user'
+
+- id: tool-todo
+  name: '@deepseek-ai/dsh-tool-todo'
+  config:
+    allowParallelInProgress: true
+
+# The `web` service and its search provider stay host-plane; only the
+# model-facing tool is per-session. `searchTimeoutMs` is raised because source
+# verification in this cluster is a real research step, not a lookup.
+- id: tool-web
+  name: '@deepseek-ai/dsh-tool-web'
+  config:
+    search: true
+    fetch: true
+    searchTimeoutMs: 60000
